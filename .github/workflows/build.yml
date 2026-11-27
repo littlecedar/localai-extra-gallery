@@ -123,9 +123,12 @@ jobs:
             echo "publish=true" >> "$GITHUB_OUTPUT"
           fi
       - id: render
-        # One JSON line, so the whole matrix fits in one job output.
+        # One JSON line, so the whole matrix fits in one job output. The output
+        # is the `include` ARRAY, not the renderer's {"include": [...]} object:
+        # `strategy.matrix.include` takes the list itself, so fromJson() in the
+        # build job must see a bare array.
         run: |
-          m=$(python3 scripts/render-gallery.py --matrix | python3 -c 'import json,sys;print(json.dumps(json.load(sys.stdin)))')
+          m=$(python3 scripts/render-gallery.py --matrix | python3 -c 'import json,sys;print(json.dumps(json.load(sys.stdin)["include"]))')
           echo "include=$m" >> "$GITHUB_OUTPUT"
 
   build:
