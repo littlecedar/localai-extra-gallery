@@ -7,24 +7,17 @@ task and the workflow would be two implementations of the same mapping. This
 reads the same renderer the workflow does, so there is one.
 
 Usage:
-  leg.py <image-id>            the native leg for this host, else the first leg
-  leg.py <image-id> <arch>     the leg for that arch (amd64 / arm64)
+  leg.py <image-id>     the leg of that image (one platform per image)
 """
 
 from __future__ import annotations
 
 import json
-import platform
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-
-
-def host_arch() -> str:
-    machine = platform.machine().lower()
-    return "arm64" if machine in ("aarch64", "arm64") else "amd64"
 
 
 def legs() -> list[dict]:
@@ -38,11 +31,10 @@ def legs() -> list[dict]:
 
 
 def main(argv: list[str]) -> int:
-    if len(argv) not in (2, 3):
+    if len(argv) != 2:
         print(__doc__.strip(), file=sys.stderr)
         return 2
     image = argv[1]
-    want_arch = argv[2] if len(argv) == 3 else host_arch()
 
     matching = [leg for leg in legs() if leg["image"] == image]
     if not matching:
@@ -50,9 +42,7 @@ def main(argv: list[str]) -> int:
         print(f"no image {image!r} in backends.yaml; known: {', '.join(known)}", file=sys.stderr)
         return 1
 
-    native = [leg for leg in matching if leg["platform-tag"] == want_arch]
-    chosen = native[0] if native else matching[0]
-    json.dump(chosen, sys.stdout, indent=2)
+    json.dump(matching[0], sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
 

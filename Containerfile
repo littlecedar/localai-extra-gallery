@@ -54,28 +54,15 @@ ARG PATCHES_DIR
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# Toolchain per arch, mirroring upstream .docker/cpu-variants-toolchain.sh:
-#   amd64  gcc-12 from the base archive is enough for every x86 variant.
-#   arm64  needs gcc-14 from the ubuntu-toolchain PPA: ggml enumerates an
-#          armv9.2-a+...+sme variant, and gcc-12 passes the CMake flag test but
-#          then rejects -march=armv9.2-a when compiling ("unknown value").
-# TARGETARCH is BuildKit's, set to the platform being built (not the runner's).
-RUN set -eux; \
-    apt-get update -qq; \
-    if [ "$TARGETARCH" = "arm64" ]; then \
-      gcc_version=14; \
-      apt-get install -y --no-install-recommends software-properties-common; \
-      add-apt-repository -y ppa:ubuntu-toolchain-r/test; \
-      apt-get update -qq; \
-    else \
-      gcc_version=12; \
-    fi; \
-    apt-get install -y --no-install-recommends \
+# amd64 only: gcc-12 is enough for every x86 variant. (arm64 would need gcc-14
+# from ppa:ubuntu-toolchain-r/test for the armv9.2 SME variant, as upstream
+# .docker/cpu-variants-toolchain.sh does; the manifest no longer builds arm64.)
+RUN apt-get update -qq && apt-get install -y --no-install-recommends \
       ca-certificates curl gpg git cmake make ccache binutils \
-      build-essential "gcc-${gcc_version}" "g++-${gcc_version}"; \
-    rm -rf /var/lib/apt/lists/*; \
-    ln -sf "/usr/bin/gcc-${gcc_version}" /usr/local/bin/gcc; \
-    ln -sf "/usr/bin/g++-${gcc_version}" /usr/local/bin/g++
+      build-essential gcc-12 g++-12 \
+ && rm -rf /var/lib/apt/lists/* \
+ && ln -sf /usr/bin/gcc-12 /usr/local/bin/gcc \
+ && ln -sf /usr/bin/g++-12 /usr/local/bin/g++
 
 ENV CC=/usr/local/bin/gcc CXX=/usr/local/bin/g++
 
@@ -128,13 +115,9 @@ RUN apt-get update -qq && apt-get install -y --no-install-recommends \
       libtool autoconf automake \
  && rm -rf /var/lib/apt/lists/*
 
-# protoc v27.1, per install-base-deps.sh section 7.
+# protoc v27.1, per install-base-deps.sh section 7. amd64 only.
 RUN set -eux; \
-    case "$TARGETARCH" in \
-      amd64) url=https://github.com/protocolbuffers/protobuf/releases/download/v27.1/protoc-27.1-linux-x86_64.zip ;; \
-      arm64) url=https://github.com/protocolbuffers/protobuf/releases/download/v27.1/protoc-27.1-linux-aarch_64.zip ;; \
-      *) echo "unsupported TARGETARCH $TARGETARCH" >&2; exit 1 ;; \
-    esac; \
+    url=https://github.com/protocolbuffers/protobuf/releases/download/v27.1/protoc-27.1-linux-x86_64.zip; \
     curl -L -s "$url" -o /tmp/protoc.zip; \
     unzip -j -d /usr/local/bin /tmp/protoc.zip bin/protoc; \
     rm -f /tmp/protoc.zip; \

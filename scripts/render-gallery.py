@@ -139,8 +139,8 @@ def validate_backend(b: dict) -> None:
             die(f"backend {name}: duplicate image id {iid!r}")
         seen.add(iid)
         for plat in img.get("platforms") or []:
-            if not re.match(r"^linux/(amd64|arm64)$", plat):
-                die(f"backend {name}/{iid}: unsupported platform {plat!r}")
+            if plat != "linux/amd64":
+                die(f"backend {name}/{iid}: unsupported platform {plat!r} (only linux/amd64)")
     # Every capability must resolve to an image of this backend.
     for key, target in caps.items():
         if target not in seen:

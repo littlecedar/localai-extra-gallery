@@ -31,7 +31,7 @@ to the pushed digests.
     LLAMA_VERSION: <sha>
   images:
     - id: cpu-llama-cpp
-      platforms: [linux/amd64, linux/arm64]
+      platforms: [linux/amd64]
       build-type: ""
       runs-on: ubuntu-latest
       base-image: ubuntu:24.04
@@ -61,7 +61,6 @@ mise run clean                       # remove the images built locally
 ```
 
 `ENGINE=docker mise run build-image …` switches the engine (default `podman`).
-`--arch arm64` builds the arm64 leg instead of the host's.
 
 ## Building an image locally
 

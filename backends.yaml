@@ -43,7 +43,7 @@
 #
 # Fields on an image entry:
 #   id           gallery id of the concrete backend (e.g. cpu-llama-cpp)
-#   platforms    build platforms, e.g. [linux/amd64] or [linux/amd64, linux/arm64]
+#   platforms    build platforms, currently [linux/amd64]
 #   build-type   Containerfile BUILD_TYPE (empty, cublas, hipblas, vulkan, ...)
 #   tag          image tag; defaults to "<channel>-<id>" and is overridden only
 #                for a variant whose id is not unique per tag
@@ -88,7 +88,7 @@ backends:
       LLAMA_VERSION: 73af99c14c28495ade48af27fe9f68a42da32bb5
     images:
       - id: cpu-llama-cpp
-        platforms: [linux/amd64, linux/arm64]
+        platforms: [linux/amd64]
         build-type: ""
         runs-on: ubuntu-latest
         base-image: ubuntu:24.04

@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 #USAGE arg "<image>" help="image id" { choices run="python3 scripts/render-gallery.py --matrix | jq -r '.include[].image' | sort -u" }
-#USAGE flag "-a --arch <arch>" help="build for this arch instead of the host's"
 # Build one image from its manifest leg.
 #
 # The leg (tag, dockerfile, platform, build args) comes from scripts/leg.py,
@@ -8,17 +7,11 @@
 # the gallery entry it publishes.
 #
 #   mise run build-image cpu-llama-cpp
-#   mise run build-image vulkan-llama-cpp --arch arm64
 set -euo pipefail
 
 image=$1
-arch=${usage_arch:-}
 
-if [ -n "$arch" ]; then
-  leg=$(scripts/leg.py "$image" "$arch")
-else
-  leg=$(scripts/leg.py "$image")
-fi
+leg=$(scripts/leg.py "$image")
 
 tag=$(jq -r '.tag' <<<"$leg")
 dockerfile=$(jq -r '.dockerfile' <<<"$leg")

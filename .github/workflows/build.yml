@@ -80,8 +80,8 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install pyyaml
@@ -91,7 +91,7 @@ jobs:
         run: docker build -f validate/Containerfile -t localai-backend-validator .
       - name: Validate the gallery with LocalAI's readers
         run: docker run --rm -v "$PWD/dist/gallery:/in:ro" localai-backend-validator
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: backend-gallery-unpinned
           path: dist/gallery/backends/index.yaml
@@ -104,8 +104,8 @@ jobs:
       publish: ${{ steps.channel.outputs.publish }}
       channel: ${{ steps.channel.outputs.channel }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install pyyaml
@@ -142,7 +142,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Log in to the image registry
         if: needs.matrix.outputs.publish == 'true'
@@ -154,10 +154,10 @@ jobs:
         env:
           MATRIX_REGISTRY: ${{ matrix.registry }}
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Build and push ${{ matrix.image }} (${{ matrix.platform-tag }})
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           file: ${{ matrix.dockerfile }}
@@ -187,13 +187,13 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: '3.12'
       - run: pip install pyyaml
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to the image registry
         run: |
@@ -230,7 +230,7 @@ jobs:
       # The pinned file is the deliverable: a host points `library add` at this
       # artifact's URL. It is rendered from backends.yaml at the built commit,
       # so it describes exactly the images that job pushed.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: backend-gallery
           path: dist/gallery/backends/index.yaml
