@@ -173,6 +173,13 @@ ENV CMAKE_ARGS_CUDA="${CUDA_DOCKER_ARCH:+ -DCMAKE_CUDA_ARCHITECTURES=${CUDA_DOCK
 # llama.cpp/tools/grpc-server target runs prepare.sh, which copies from
 # llama.cpp/tools/server/ under set -e. A fork that moved those (ik_llama.cpp)
 # aborts in prepare.sh rather than silently taking a second build path.
+#
+# CPU_ALL_RPC=ON folds llama-cpp-grpc and llama-cpp-rpc-server into the
+# llama-cpp-cpu-all tree: that target already builds the loader plus this
+# flavor's GPU backend, and with the flag it also builds the RPC backend and
+# ships ggml-rpc-server. Calling the two targets separately compiled the whole
+# GPU backend a second time (statically, for every CUDA/HIP arch), roughly
+# doubling a GPU build. The test below fails loudly if either binary is missing.
 RUN --mount=type=cache,target=/root/.ccache,id=llama-ccache-${TARGETARCH}-${BUILD_TYPE},sharing=locked \
     set -eux; \
     ccache --max-size=5G; ccache -z; \
@@ -201,9 +208,9 @@ RUN --mount=type=cache,target=/root/.ccache,id=llama-ccache-${TARGETARCH}-${BUIL
     echo "CMAKE_ARGS(env) = ${CMAKE_ARGS}"; \
     make llama-cpp-cpu-all \
       CPU_VARIANTS_DIR=/LocalAI/backend/cpp/llama-cpp/cpu-variants \
+      CPU_ALL_RPC=ON \
       BUILD_TYPE="${BUILD_TYPE}"; \
-    make llama-cpp-grpc BUILD_TYPE="${BUILD_TYPE}"; \
-    make llama-cpp-rpc-server BUILD_TYPE="${BUILD_TYPE}"; \
+    test -x llama-cpp-grpc && test -x llama-cpp-rpc-server; \
     ccache -s
 
 # package.sh reads BUILD_TYPE from the environment to decide which GPU libs to bundle.
