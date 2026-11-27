@@ -96,6 +96,26 @@ mkdir -p /tmp/lai && docker export lai | tar -xf - -C /tmp/lai && docker rm lai
 LD_LIBRARY_PATH=/tmp/lai/lib /tmp/lai/lib/ld.so /tmp/lai/llama-cpp-cpu-all --addr 127.0.0.1:50051
 ```
 
+## Build caching
+
+`Containerfile` runs every compile through ccache
+(`CMAKE_C/CXX/CUDA_COMPILER_LAUNCHER`) with `/root/.ccache` as a BuildKit
+cache mount, so a rebuild inside one builder reuses objects.
+
+CI also keeps `cache-from`/`cache-to: type=gha` per image and platform with
+`mode=max` (`docker/build-push-action`). That caches whole `RUN` layers, so an
+unchanged commit skips stages entirely.
+
+Two limits worth knowing:
+
+- The ccache mount lives in the builder instance, and GitHub Actions starts a
+  fresh `docker-container` builder per job, so it does not survive a run. A
+  `LLAMA_VERSION` bump therefore recompiles, unless a `RUN` layer above the
+  compile step is still byte-identical.
+- `type=gha` has a 10 GB budget per repository. `mode=max` exports intermediate
+  stages, which is what makes the compile stage cacheable at all, but a large
+  CUDA image can approach the cap.
+
 ## Fork support
 
 Fork support means forks that keep upstream llama.cpp's tree layout:
