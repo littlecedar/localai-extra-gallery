@@ -19,20 +19,29 @@ from the same file.
 The library shape is the one LocalAI validates (core/services/addons/catalog):
 
   * a concrete entry has artifact (oci://...), os, arch, and either digest
-    (release, channel latest) or mutable: true (development, moving tag);
+    or mutable: true;
   * a meta entry has capabilities and no artifact/digest/os/arch;
   * version is 0.0.0-<channel>[.<digest first 12 hex>];
   * id matches ^[a-z][a-z0-9-]{0,63}$, capability keys ^[a-z][a-z0-9-]{0,63}$.
 
-Digests are read from the registry when a release image has been pushed
-(--pin reads the registry's manifests), and left empty (mutable) otherwise. CI
-passes --pin after the build so a release gallery always pins what it just
-pushed.
+`channel` is a top-level manifest key and selects the release track:
 
-The registry is the manifest's `registry` field, overridable with --registry or
-IMAGE_REGISTRY, so the same manifest and workflow publish to ghcr.io on GitHub
-and to a Forgejo instance's own registry elsewhere. REGISTRY_USER and
-REGISTRY_TOKEN authenticate the digest read when the registry is private.
+  * `latest`       a release. CI renders with --pin after the push, so every
+                   concrete entry carries `digest` and a version suffix. Without
+                   --pin (the unpinned CI artifact, a local render) the entry
+                   stays mutable.
+  * `development`  a moving track. The tag is repointed by every build, so
+                   entries stay `mutable: true` with no digest even under --pin;
+                   the host pins the tag when it installs.
+
+Either way the image tag is "<channel>-<id>" and the version prefix is
+"0.0.0-<channel>", so both tracks publish to one registry without colliding.
+
+The registry is not a manifest field: it belongs to the publishing host, so it
+comes from --registry or IMAGE_REGISTRY and must be supplied. CI derives it
+from the GitHub context (ghcr.io/<owner>/<repo>, or the `REGISTRY` repository
+variable) and exports IMAGE_REGISTRY. REGISTRY_USER and REGISTRY_TOKEN
+authenticate the digest read when the registry is private.
 """
 
 from __future__ import annotations
@@ -67,14 +76,18 @@ def die(msg: str) -> "NoReturn":  # type: ignore[name-defined]
 
 
 def registry_ref(doc: dict) -> str:
-    """The registry the images live in: --registry/IMAGE_REGISTRY, else the manifest.
+    """The registry the images live in: --registry, else IMAGE_REGISTRY.
 
-    One place decides it, so the artifact refs, the digest read and the matrix
-    all name the same registry. A trailing slash is stripped so `oci://<reg>:<tag>`
-    never doubles it.
+    The registry is not a manifest field: it belongs to the publishing host, so
+    the manifest cannot name it and a missing value is an error rather than a
+    silent default. One place decides it, so the artifact refs, the digest read
+    and the matrix all name the same registry. A trailing slash is stripped so
+    `oci://<reg>:<tag>` never doubles it.
     """
-    override = doc.get("_registry_override") or os.environ.get("IMAGE_REGISTRY", "")
-    return str(override or doc["registry"]).rstrip("/")
+    ref = str(doc.get("_registry_override") or os.environ.get("IMAGE_REGISTRY", "")).rstrip("/")
+    if not ref:
+        die("no image registry: pass --registry or set IMAGE_REGISTRY (CI derives it from the GitHub context)")
+    return ref
 
 
 def load_manifest(path: Path) -> dict:
@@ -82,7 +95,7 @@ def load_manifest(path: Path) -> dict:
         doc = yaml.safe_load(fh)
     if not isinstance(doc, dict):
         die(f"{path} is not a mapping")
-    for key in ("registry", "channel", "backends"):
+    for key in ("channel", "backends"):
         if key not in doc:
             die(f"{path} has no {key!r}")
     if not CHANNEL_RE.match(str(doc["channel"])):
@@ -90,6 +103,16 @@ def load_manifest(path: Path) -> dict:
     if doc["channel"] not in ("latest", "development"):
         die(f"channel must be 'latest' or 'development', not {doc['channel']!r}")
     return doc
+
+
+def merge_args(b: dict, img: dict) -> dict:
+    """The build args of one image: the backend's `args`, overridden per key.
+
+    Args shared by every image of a family (a version pin, a repository) are
+    written once on the backend; an image names only what differs. An override
+    replaces the key, so a backend cannot leak one image's value into another.
+    """
+    return {**(b.get("args") or {}), **(img.get("args") or {})}
 
 
 def validate_backend(b: dict) -> None:
@@ -115,9 +138,6 @@ def validate_backend(b: dict) -> None:
         if iid in seen:
             die(f"backend {name}: duplicate image id {iid!r}")
         seen.add(iid)
-        for cap in img.get("capabilities") or []:
-            if not CAP_RE.match(cap):
-                die(f"backend {name}/{iid}: capability {cap!r} is not valid")
         for plat in img.get("platforms") or []:
             if not re.match(r"^linux/(amd64|arm64)$", plat):
                 die(f"backend {name}/{iid}: unsupported platform {plat!r}")
@@ -250,8 +270,10 @@ def entry_common(b: dict, channel: str) -> dict:
 
 def render(doc: dict, pin: bool) -> list[dict]:
     registry = registry_ref(doc)
-    mirror = (doc.get("mirror") or "").rstrip("/")
     channel = doc["channel"]
+    # A development tag moves on every build, so pinning it would name an image
+    # the next push replaces. Only a release track is pinned.
+    pin = pin and channel == "latest"
     entries: list[dict] = []
     for b in doc["backends"]:
         validate_backend(b)
@@ -286,8 +308,6 @@ def render(doc: dict, pin: bool) -> list[dict]:
                     entry["mutable"] = True
                 else:
                     entry["digest"] = digest
-                if mirror:
-                    entry["mirrors"] = [f"oci://{mirror}:{tag}"]
                 entries.append(entry)
     # The library file is a block list sorted the way the generator writes it:
     # meta entries first by id, then concrete entries by id then platform.
@@ -320,15 +340,15 @@ def encode(entries: list[dict]) -> str:
     return header + "".join(parts)
 
 
-def build_args(img: dict) -> list[str]:
+def build_args(args: dict, img: dict) -> list[str]:
     """The build args of one image as `KEY=value` lines.
 
     Every arg the Containerfile reads is passed explicitly, so a leg never
     inherits another flavor's value from the workflow. The list is materialised
     here rather than assembled in the workflow: an empty or `format()`
     conditional line in `build-args` is a YAML value GitHub's action rejects.
+    `args` is already the backend/image merge (see merge_args).
     """
-    args = img.get("args") or {}
     out = [
         f"BUILD_TYPE={img.get('build-type', '')}",
         f"BASE_IMAGE={img.get('base-image', 'ubuntu:24.04')}",
@@ -353,6 +373,7 @@ def matrix(doc: dict) -> dict:
     legs = []
     for b in doc["backends"]:
         for img in b["images"]:
+            args = merge_args(b, img)
             for plat in img.get("platforms") or []:
                 _, arch = split_platform(plat)
                 legs.append(
@@ -366,8 +387,8 @@ def matrix(doc: dict) -> dict:
                         "dockerfile": b.get("dockerfile", "Containerfile"),
                         "runs-on": img.get("runs-on", "ubuntu-latest"),
                         "base-image": img.get("base-image", "ubuntu:24.04"),
-                        "args": img.get("args") or {},
-                        "build-args": "\n".join(build_args(img)),
+                        "args": args,
+                        "build-args": "\n".join(build_args(args, img)),
                         "tag": image_tag(doc["channel"], img),
                     }
                 )
@@ -384,7 +405,7 @@ def main() -> None:
     ap.add_argument(
         "--registry",
         default="",
-        help="publish registry (owner/repo); overrides the manifest and IMAGE_REGISTRY",
+        help="publish registry (host/owner/repo); overrides IMAGE_REGISTRY",
     )
     args = ap.parse_args()
 

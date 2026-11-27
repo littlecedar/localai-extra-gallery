@@ -23,17 +23,27 @@ publishes the image on the next push to `main`, and uploads the gallery pinned
 to the pushed digests.
 
 ```yaml
-- id: cpu-llama-cpp
-  capabilities: [default, cpu]
-  platforms: [linux/amd64, linux/arm64]
-  build-type: ""
-  runs-on: ubuntu-latest
-  base-image: ubuntu:24.04
+- id: llama-cpp
+  capabilities:            # host capability -> image id; declared once
+    default: cpu-llama-cpp
+    cpu: cpu-llama-cpp
+  args:                    # build args shared by every image of this family
+    LLAMA_VERSION: <sha>
+  images:
+    - id: cpu-llama-cpp
+      platforms: [linux/amd64, linux/arm64]
+      build-type: ""
+      runs-on: ubuntu-latest
+      base-image: ubuntu:24.04
 ```
 
-A `capabilities` key on the image lists the meta-backend capability keys that
-resolve to it. The family's `capabilities` map is what LocalAI uses to pick the
-image for a host (`default`, `nvidia-cuda-12`, `amd`, `intel`, `vulkan`, ...).
+Capabilities live on the backend only: the `capabilities` map is what LocalAI
+reads to pick an image for a host (`default`, `nvidia-cuda-12`, `amd`, ...), and
+an image is addressed by its `id` there. Images do not repeat them.
+
+`args` on the backend are inherited by every image; an image's own `args` is a
+per-key override, so a version pin or repository URL is written once and a
+variant names only what differs.
 
 ## Tasks
 
@@ -112,9 +122,16 @@ CI produces it in two forms:
 | `backend-gallery-unpinned` | `validate` | A fresh render of the pushed commit, no digests. Available on pull requests too. |
 | `backend-gallery` | `publish` | The render pinned to the digests the job just pushed. This is the one a host installs. |
 
-Release images (`channel: latest`) are pinned by digest; development images
-(`channel: development`) keep their moving tag and the install pins them. A host
-adds the pinned artifact with:
+`channel` is a top-level key in `backends.yaml` and picks the release track:
+
+| `channel` | Image tag | Gallery version | Pinned by |
+|---|---|---|---|
+| `latest` | `latest-<id>` | `0.0.0-latest[.<digest[:12]>]` | CI renders with `--pin`, so the artifact carries `digest` |
+| `development` | `development-<id>` | `0.0.0-development` | the host, at install: the entry is `mutable: true` (no digest) |
+
+The unpinned artifact (and a local render) leaves `latest` entries mutable too;
+only the `publish` job's `--pin` render resolves digests. A host adds the pinned
+artifact with:
 
 ```sh
 gh run download --name backend-gallery -D /tmp/gallery
@@ -127,18 +144,19 @@ the output lands in `dist/` and is ignored by git.
 
 ### Which registry
 
-The image registry is one value, resolved in one place
+The image registry is not a manifest field: it belongs to the publishing host,
+not to the image. It is one value, resolved in one place
 (`scripts/render-gallery.py:registry_ref`) and used by the artifact refs, the
-digest read and the CI matrix alike:
+digest read and the CI matrix alike. It must be supplied; there is no default:
 
 | Priority | Source | Example |
 |---|---|---|
 | 1 | `--registry` | `python3 scripts/render-gallery.py --registry git.example.com/acme/backends` |
 | 2 | `IMAGE_REGISTRY` env | `IMAGE_REGISTRY=git.example.com/acme/backends mise run render` |
-| 3 | `backends.yaml` → `registry` | `ghcr.io/rmiller/localai-backends` |
 
-In CI, `IMAGE_REGISTRY` is set from the `REGISTRY` repository variable, so no
-workflow edit is needed to publish elsewhere. `REGISTRY_USER` and
+In CI, `IMAGE_REGISTRY` is derived from the GitHub context
+(`ghcr.io/<owner>/<repo>`), or the `REGISTRY` repository variable when set, so
+no workflow edit is needed to publish elsewhere. `REGISTRY_USER` and
 `REGISTRY_TOKEN` authenticate the `--pin` digest read against a private
 registry; a public one needs neither.
 

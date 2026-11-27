@@ -21,14 +21,14 @@
 ENGINE = "podman"
 # Where images are tagged locally.
 LOCAL_REPO = "localai-backends"
-# The registry CI publishes to (HOST/OWNER/REPO). The manifest's `registry` is
-# the default; set this to render a gallery for another registry, e.g.
+# The registry images live in (HOST/OWNER/REPO). Not a manifest field: CI
+# derives it from the GitHub context, and a local render must pass it, e.g.
 #   IMAGE_REGISTRY=git.example.com/acme/backends mise run render
 #
 # Deliberately NOT declared here: a `[env]` entry is exported by mise and would
 # overwrite the caller's value with an empty string. render-gallery.py reads
 # IMAGE_REGISTRY, REGISTRY_USER and REGISTRY_TOKEN straight from the
-# environment, so an unset variable falls through to the manifest.
+# environment, so an unset IMAGE_REGISTRY is an error rather than a default.
 # The image that compiles LocalAI's readers (see validate/Containerfile).
 VALIDATOR = "localai-backend-validator"
 

@@ -13,12 +13,12 @@ name: build backend images
 # registry) and uploads the pinned file. That is what makes the published
 # entries digest-pinned rather than mutable tags.
 #
-# The image registry is not written here either. `IMAGE_REGISTRY` is resolved
-# once (the `REGISTRY` repository variable if set, else the manifest's
-# `registry`) and passed to every step that names an image, so this workflow
-# publishes to ghcr.io on GitHub and to a Forgejo instance's own registry
-# unchanged. Set `REGISTRY=git.example.com/owner/repo` and `REGISTRY_TOKEN` to
-# publish there. `github.*` is Forgejo's alias of its own `forgejo.*` context,
+# The image registry is derived from the GitHub context, not from the manifest:
+# `IMAGE_REGISTRY` resolves once to the `REGISTRY` repository variable if set,
+# else `ghcr.io/<owner>/<repo>`, and every step that names an image uses it. So
+# this workflow publishes to ghcr.io on GitHub and to a Forgejo instance's own
+# registry unchanged. Set `REGISTRY=git.example.com/owner/repo` and
+# `REGISTRY_TOKEN` to publish there. `github.*` is Forgejo's alias of its own `forgejo.*` context,
 # so the same file runs on both.
 
 on:
@@ -53,11 +53,14 @@ permissions:
 
 env:
   # The registry every image is pushed to, as a full `host/owner/repo` ref.
-  # `vars.REGISTRY` wins when a repository sets one (a Forgejo instance's own
-  # registry, or a ghcr.io namespace that is not the repository name); else the
-  # manifest's `registry` is used. render-gallery.py resolves the same value, so
-  # the artifact refs, the digest read and the matrix never disagree.
-  IMAGE_REGISTRY: ${{ vars.REGISTRY || '' }}
+  # It is computed here, not stored in the manifest: the manifest describes
+  # images, the registry is a property of the host publishing them. The default
+  # is the GitHub context (ghcr.io/<owner>/<repo>); `vars.REGISTRY` wins when a
+  # repository sets one (a Forgejo instance's own registry, or a ghcr.io
+  # namespace that is not the repository name). render-gallery.py reads this
+  # one value, so the artifact refs, the digest read and the matrix never
+  # disagree.
+  IMAGE_REGISTRY: ${{ vars.REGISTRY || format('ghcr.io/{0}', github.repository) }}
   # Credentials for the digest read when the registry is private. Left empty on
   # a public registry; a Forgejo/Gitea token works as REGISTRY_TOKEN.
   REGISTRY_USER: ${{ github.actor }}

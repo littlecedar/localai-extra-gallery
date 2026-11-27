@@ -8,35 +8,53 @@
 # entry cannot drift apart.
 #
 # Top-level keys:
-#   registry   the OCI registry that receives the images (HOST/OWNER/REPO).
-#              The default for a checkout; CI overrides it with the `REGISTRY`
-#              repository variable (or IMAGE_REGISTRY), so the same manifest
-#              publishes to ghcr.io on GitHub and to a Forgejo instance's own
-#              registry without an edit here.
-#   mirror     optional second registry for the gallery `mirrors` list
-#   channel    `latest` (release, digest-pinned) or `development` (moving tag)
+#   channel    release track of every image in this manifest. One of:
+#                latest       a release. The published gallery pins each image
+#                             by digest (CI renders with --pin after the push),
+#                             so a host installs an immutable reference.
+#                development  a moving track. The gallery keeps the mutable
+#                             tag (no digest) and the host pins at install.
+#              It also names the images: the tag is "<channel>-<id>" (e.g.
+#              latest-cpu-llama-cpp) and the gallery version is
+#              "0.0.0-<channel>". Both tracks publish to the same registry;
+#              switching channel changes the tag, so the two never collide.
 #   backends   one entry per backend family; each lists its images
+#
+# The OCI registry (HOST/OWNER/REPO) is deliberately NOT a manifest key: it
+# belongs to the publishing host, not to the image. CI derives it from the
+# GitHub context (ghcr.io/<owner>/<repo>, overridable with the `REGISTRY`
+# repository variable) and hands it to scripts/render-gallery.py as
+# IMAGE_REGISTRY; a local run passes --registry or IMAGE_REGISTRY.
 #
 # A backend entry is a LocalAI meta backend: it names, per host capability, the
 # concrete image id that serves that host. An image entry is one concrete
 # backend image: one platform, one build recipe, one tag.
 #
+# Capabilities are declared ONCE, on the backend: the `capabilities` map is what
+# LocalAI reads (host capability -> image id). An image does not repeat them.
+#
+# Fields on a backend entry:
+#   id, alias, name, description, license, icon, urls, tags
+#   capabilities  host capability -> image id (the gallery's meta entry)
+#   dockerfile    build recipe, default "Containerfile"
+#   args          build args shared by every image of this family; each image
+#                 may override individual keys
+#   images        the concrete images (see below)
+#
 # Fields on an image entry:
 #   id           gallery id of the concrete backend (e.g. cpu-llama-cpp)
-#   capabilities capability keys of the meta backend that resolve to this id
 #   platforms    build platforms, e.g. [linux/amd64] or [linux/amd64, linux/arm64]
 #   build-type   Containerfile BUILD_TYPE (empty, cublas, hipblas, vulkan, ...)
 #   tag          image tag; defaults to "<channel>-<id>" and is overridden only
 #                for a variant whose id is not unique per tag
-#   args         extra build args passed to the Containerfile
+#   args         build args that differ from the backend's `args` (per-key
+#                override; unset keys inherit the backend's)
 #   runs-on      GitHub Actions runner label
 #   base-image   builder base image (the Containerfile's FROM for the compile stage)
 #
 # A `llama-cpp`-family backend builds this repository's Containerfile; any
 # other backend family must ship its own Containerfile at backend/<name>/.
 
-registry: ghcr.io/rmiller/localai-backends
-mirror: ""
 channel: latest
 
 backends:
@@ -67,9 +85,19 @@ backends:
       amd: rocm-llama-cpp
       intel: intel-sycl-f16-llama-cpp
       vulkan: vulkan-llama-cpp
+    # Args every image of this family shares. An image overrides a key only when
+    # its build differs (see the `args` field doc above).
+    args:
+      # Fork head of ggml-org/llama.cpp#24898 ("dimensions" parameter for
+      # /embeddings and /v1/embeddings, plus --embd-dimensions). The fork keeps
+      # upstream's tools/ layout, so the in-repo Containerfile builds it; the
+      # non-upstream repo also triggers the Containerfile's
+      # disable-score-task/disable-tts-task path, which is the intended fork
+      # path. Pin the SHA, not the branch: the branch is force-pushable.
+      LLAMA_REPO: https://github.com/Irelynx/llama.cpp
+      LLAMA_VERSION: 73af99c14c28495ade48af27fe9f68a42da32bb5
     images:
       - id: cpu-llama-cpp
-        capabilities: [default, cpu]
         platforms: [linux/amd64, linux/arm64]
         build-type: ""
         runs-on: ubuntu-latest
@@ -78,7 +106,6 @@ backends:
         capabilities: [nvidia, nvidia-cuda-12]
         platforms: [linux/amd64]
         build-type: cublas
-        args:
           # CMake arch list for the CUDA kernels; `;` is escaped by the
           # Containerfile so CMake sees one list.
           CUDA_DOCKER_ARCH: "75;80;86;89;90;100;120"
