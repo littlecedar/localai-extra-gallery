@@ -75,6 +75,9 @@ backends:
     capabilities:
       default: cpu-llama-cpp
       cpu: cpu-llama-cpp
+      nvidia: cuda13-llama-cpp
+      nvidia-cuda-12: cuda13-llama-cpp
+      nvidia-cuda-13: cuda13-llama-cpp
     # Args every image of this family shares. An image overrides a key only when
     # its build differs (see the `args` field doc above).
     args:
@@ -92,3 +95,16 @@ backends:
         build-type: ""
         runs-on: ubuntu-latest
         base-image: ubuntu:24.04
+      - id: cuda13-llama-cpp
+        platforms: [linux/amd64]
+        build-type: cublas
+        # CUDA 13 devel base: the builder needs nvcc, the CUDA runtime and the
+        # NCCL headers. package.sh copies libnccl.so.2 into lib/, so the image
+        # must be built on a base that has it (devel, not runtime).
+        base-image: nvidia/cuda:13.1.0-devel-ubuntu24.04
+        runs-on: ubuntu-latest
+        args:
+          # CMake arch list for the CUDA kernels; the Containerfile escapes the
+          # semicolons so CMake sees one list. 75 is Turing (the oldest still
+          # supported), through 90 (Hopper) and 100/120 (Blackwell).
+          CUDA_DOCKER_ARCH: "75;80;86;89;90;100;120"

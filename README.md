@@ -73,9 +73,9 @@ docker build -f Containerfile -t localai-backend-llama-cpp .
 # GPU flavor
 docker build -f Containerfile \
   --build-arg BUILD_TYPE=cublas \
-  --build-arg BASE_IMAGE=nvidia/cuda:12.8.0-devel-ubuntu24.04 \
-  --build-arg CUDA_DOCKER_ARCH=75;80;86;89;90 \
-  -t localai-backend-llama-cpp:cuda12 .
+  --build-arg BASE_IMAGE=nvidia/cuda:13.1.0-devel-ubuntu24.04 \
+  --build-arg CUDA_DOCKER_ARCH='75;80;86;89;90;100;120' \
+  -t localai-backend-llama-cpp:cuda13 .
 
 # A llama.cpp fork that keeps upstream's tools/ layout
 docker build -f Containerfile \
