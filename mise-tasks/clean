@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Remove the images this repository builds locally.
+set -euo pipefail
+
+for tag in $(python3 scripts/render-gallery.py --matrix | jq -r '.include[].tag' | sort -u); do
+  "$ENGINE" rmi -f "$LOCAL_REPO:$tag" 2>/dev/null || true
+done
+"$ENGINE" rmi -f "$VALIDATOR" 2>/dev/null || true

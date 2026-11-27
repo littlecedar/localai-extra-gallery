@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# List the images the manifest declares, one per line.
+set -euo pipefail
+
+exec python3 scripts/render-gallery.py --matrix | jq -r '.include[].image' | sort -u

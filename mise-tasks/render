@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Render the library from the manifest into dist/.
+#
+# The rendered file is not committed: CI renders it, validates it, and uploads
+# it as a workflow artifact. A local run writes the same file so it can be
+# inspected or handed to the validator.
+set -euo pipefail
+
+python3 scripts/render-gallery.py "$@"

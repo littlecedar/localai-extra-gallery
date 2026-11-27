@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Compile LocalAI's readers into the validator image.
+set -euo pipefail
+
+exec "$ENGINE" build -f validate/Containerfile -t "$VALIDATOR" .

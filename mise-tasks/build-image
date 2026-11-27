@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+#USAGE arg "<image>" help="image id" { choices run="python3 scripts/render-gallery.py --matrix | jq -r '.include[].image' | sort -u" }
+#USAGE flag "-a --arch <arch>" help="build for this arch instead of the host's"
+# Build one image from its manifest leg.
+#
+# The leg (tag, dockerfile, platform, build args) comes from scripts/leg.py,
+# which reads the same renderer the workflow does, so a build cannot drift from
+# the gallery entry it publishes.
+#
+#   mise run build-image cpu-llama-cpp
+#   mise run build-image vulkan-llama-cpp --arch arm64
+set -euo pipefail
+
+image=$1
+arch=${usage_arch:-}
+
+if [ -n "$arch" ]; then
+  leg=$(scripts/leg.py "$image" "$arch")
+else
+  leg=$(scripts/leg.py "$image")
+fi
+
+tag=$(jq -r '.tag' <<<"$leg")
+dockerfile=$(jq -r '.dockerfile' <<<"$leg")
+platform=$(jq -r '.platform' <<<"$leg")
+
+build_args=()
+while IFS= read -r a; do
+  [ -n "$a" ] && build_args+=(--build-arg "$a")
+done < <(jq -r '."build-args"' <<<"$leg")
+
+echo "==> $image: $platform, tag $tag, $dockerfile" >&2
+
+"$ENGINE" build \
+  --file "$dockerfile" \
+  --platform "$platform" \
+  "${build_args[@]}" \
+  --tag "$LOCAL_REPO:$tag" \
+  .

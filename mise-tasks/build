@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Build every image of the manifest.
+set -euo pipefail
+
+for image in $(mise run images); do
+  mise run build-image "$image"
+done

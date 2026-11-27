@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+#USAGE arg "<image>" help="image id" { choices run="python3 scripts/render-gallery.py --matrix | jq -r '.include[].image' | sort -u" }
+# Start a built image the way LocalAI does and confirm it listens.
+#
+#   mise run smoke cpu-llama-cpp
+set -euo pipefail
+
+exec scripts/smoke.sh "$ENGINE" "$LOCAL_REPO" "$1"

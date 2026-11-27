@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+#USAGE arg "<repo>" help="git URL of the llama.cpp fork"
+#USAGE arg "<version>" help="commit, tag or branch to build"
+# Build through a llama.cpp fork that keeps upstream's tools/ layout.
+#
+#   mise run build-fork https://github.com/TheTom/llama-cpp-turboquant <sha>
+set -euo pipefail
+
+repo=$1
+version=$2
+
+"$ENGINE" build -f Containerfile \
+  --build-arg "LLAMA_REPO=$repo" \
+  --build-arg "LLAMA_VERSION=$version" \
+  --tag "$LOCAL_REPO:fork" \
+  .

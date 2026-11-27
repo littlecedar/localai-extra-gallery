@@ -1,0 +1,69 @@
+# localai-backends: build, validate and publish the backend images.
+#
+# The manifest (backends.yaml) is the source of truth. Every task here reads it
+# through scripts/render-gallery.py, so a tag, a build arg or a gallery entry
+# cannot drift from what the manifest says.
+#
+#   mise run              list the tasks
+#   mise run check        render + validate the gallery (what CI gates on)
+#   mise run build        build every image of the manifest
+#   mise run build-image cpu-llama-cpp
+#   mise run smoke cpu-llama-cpp
+#   mise run matrix       print the CI matrix
+#
+# Task bodies live in mise-tasks/ as scripts, not as TOML `run =` strings:
+# mise only passes positional arguments ($1, $@) to a task whose body is a
+# script file, and only that form carries the #USAGE header the shell
+# completer reads. See mise-tasks/build-image.
+
+[env]
+# The container engine: podman or docker. Override with `ENGINE=docker mise run ...`.
+ENGINE = "podman"
+# Where images are tagged locally.
+LOCAL_REPO = "localai-backends"
+# The registry CI publishes to (HOST/OWNER/REPO). The manifest's `registry` is
+# the default; set this to render a gallery for another registry, e.g.
+#   IMAGE_REGISTRY=git.example.com/acme/backends mise run render
+#
+# Deliberately NOT declared here: a `[env]` entry is exported by mise and would
+# overwrite the caller's value with an empty string. render-gallery.py reads
+# IMAGE_REGISTRY, REGISTRY_USER and REGISTRY_TOKEN straight from the
+# environment, so an unset variable falls through to the manifest.
+# The image that compiles LocalAI's readers (see validate/Containerfile).
+VALIDATOR = "localai-backend-validator"
+
+[tasks]
+
+[tasks.render]
+description = "Render the library from the manifest into dist/ (generated, never committed)."
+
+[tasks.matrix]
+description = "Print the CI matrix the workflow consumes."
+
+[tasks.images]
+description = "List the images the manifest declares, one per line."
+
+[tasks.validator-image]
+description = "Compile LocalAI's readers into the validator image."
+
+[tasks.validate]
+description = "Render the library and run the validator over it."
+
+[tasks.check]
+description = "Render + build the validator + validate (what CI gates on)."
+depends = ["render", "validator-image", "validate"]
+
+[tasks.build-image]
+description = "Build one image from its manifest leg."
+
+[tasks.build]
+description = "Build every image of the manifest."
+
+[tasks.build-fork]
+description = "Build through a llama.cpp fork (must keep upstream's tools/ layout)."
+
+[tasks.smoke]
+description = "Start a built image the way LocalAI does and confirm it listens."
+
+[tasks.clean]
+description = "Remove the images this repository builds locally."

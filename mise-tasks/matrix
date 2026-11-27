@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# Print the CI matrix the workflow consumes.
+set -euo pipefail
+
+exec python3 scripts/render-gallery.py --matrix

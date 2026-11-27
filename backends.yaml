@@ -1,0 +1,137 @@
+# Image manifest: every backend image this repository builds and publishes.
+#
+# This file is the source of truth. `scripts/render-gallery.py` turns it into
+# the LocalAI backend library (dist/gallery/backends/index.yaml, generated and
+# uploaded by CI, never committed) and the GitHub
+# Actions build matrix (.github/workflows/build.yml reads it the same way), so
+# an image is described once and the build, the publish tags and the gallery
+# entry cannot drift apart.
+#
+# Top-level keys:
+#   registry   the OCI registry that receives the images (HOST/OWNER/REPO).
+#              The default for a checkout; CI overrides it with the `REGISTRY`
+#              repository variable (or IMAGE_REGISTRY), so the same manifest
+#              publishes to ghcr.io on GitHub and to a Forgejo instance's own
+#              registry without an edit here.
+#   mirror     optional second registry for the gallery `mirrors` list
+#   channel    `latest` (release, digest-pinned) or `development` (moving tag)
+#   backends   one entry per backend family; each lists its images
+#
+# A backend entry is a LocalAI meta backend: it names, per host capability, the
+# concrete image id that serves that host. An image entry is one concrete
+# backend image: one platform, one build recipe, one tag.
+#
+# Fields on an image entry:
+#   id           gallery id of the concrete backend (e.g. cpu-llama-cpp)
+#   capabilities capability keys of the meta backend that resolve to this id
+#   platforms    build platforms, e.g. [linux/amd64] or [linux/amd64, linux/arm64]
+#   build-type   Containerfile BUILD_TYPE (empty, cublas, hipblas, vulkan, ...)
+#   tag          image tag; defaults to "<channel>-<id>" and is overridden only
+#                for a variant whose id is not unique per tag
+#   args         extra build args passed to the Containerfile
+#   runs-on      GitHub Actions runner label
+#   base-image   builder base image (the Containerfile's FROM for the compile stage)
+#
+# A `llama-cpp`-family backend builds this repository's Containerfile; any
+# other backend family must ship its own Containerfile at backend/<name>/.
+
+registry: ghcr.io/rmiller/localai-backends
+mirror: ""
+channel: latest
+
+backends:
+  - id: llama-cpp
+    alias: llama-cpp
+    name: llama-cpp
+    description: LLM inference in C/C++
+    license: mit
+    icon: https://user-images.githubusercontent.com/1991296/230134379-7181e485-c521-4d23-a0d6-f7b3b61ba524.png
+    urls:
+      - https://github.com/ggml-org/llama.cpp
+    tags:
+      - text-to-text
+      - text-to-speech
+      - TTS
+      - LLM
+      - CPU
+      - GPU
+      - CUDA
+      - HIP
+      - Vulkan
+    capabilities:
+      default: cpu-llama-cpp
+      cpu: cpu-llama-cpp
+      nvidia: cuda12-llama-cpp
+      nvidia-cuda-12: cuda12-llama-cpp
+      nvidia-cuda-13: cuda13-llama-cpp
+      amd: rocm-llama-cpp
+      intel: intel-sycl-f16-llama-cpp
+      vulkan: vulkan-llama-cpp
+    images:
+      - id: cpu-llama-cpp
+        capabilities: [default, cpu]
+        platforms: [linux/amd64, linux/arm64]
+        build-type: ""
+        runs-on: ubuntu-latest
+        base-image: ubuntu:24.04
+      - id: cuda12-llama-cpp
+        capabilities: [nvidia, nvidia-cuda-12]
+        platforms: [linux/amd64]
+        build-type: cublas
+        args:
+          # CMake arch list for the CUDA kernels; `;` is escaped by the
+          # Containerfile so CMake sees one list.
+          CUDA_DOCKER_ARCH: "75;80;86;89;90;100;120"
+        runs-on: ubuntu-latest
+        base-image: ubuntu:24.04
+      - id: cuda13-llama-cpp
+        capabilities: [nvidia-cuda-13]
+        platforms: [linux/amd64]
+        build-type: cublas
+        args:
+          CUDA_DOCKER_ARCH: "75;80;86;89;90;100;120"
+        runs-on: ubuntu-latest
+        base-image: ubuntu:24.04
+      - id: rocm-llama-cpp
+        capabilities: [amd]
+        platforms: [linux/amd64]
+        build-type: hipblas
+        runs-on: ubuntu-latest
+        base-image: rocm/dev-ubuntu-24.04:10.1.0-full
+      - id: intel-sycl-f16-llama-cpp
+        capabilities: [intel]
+        platforms: [linux/amd64]
+        build-type: sycl_f16
+        runs-on: ubuntu-latest
+        base-image: intel/oneapi-basekit:2025.3.0-0-devel-ubuntu24.04
+      - id: vulkan-llama-cpp
+        capabilities: [vulkan]
+        platforms: [linux/amd64, linux/arm64]
+        build-type: vulkan
+        runs-on: ubuntu-latest
+        base-image: ubuntu:24.04
+
+  - id: ik-llama-cpp
+    alias: ik-llama-cpp
+    name: ik-llama-cpp
+    description: Fork of llama.cpp optimized for CPU performance by ikawrakow
+    license: mit
+    urls:
+      - https://github.com/ikawrakow/ik_llama.cpp
+    tags:
+      - text-to-text
+      - LLM
+      - CPU
+    capabilities:
+      default: cpu-ik-llama-cpp
+    # ik_llama.cpp uses examples/ rather than tools/, so it cannot build from
+    # this repository's llama.cpp Containerfile. Its image comes from
+    # backend/ik-llama-cpp/Containerfile, which builds that tree directly.
+    dockerfile: backend/ik-llama-cpp/Containerfile
+    images:
+      - id: cpu-ik-llama-cpp
+        capabilities: [default]
+        platforms: [linux/amd64]
+        build-type: ""
+        runs-on: ubuntu-latest
+        base-image: ubuntu:24.04

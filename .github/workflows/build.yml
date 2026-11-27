@@ -1,0 +1,230 @@
+name: build backend images
+
+# Builds and publishes every image listed in backends.yaml, and produces the
+# LocalAI backend library as a workflow artifact.
+#
+# The matrix is not written here: scripts/render-gallery.py --matrix renders it
+# from the manifest, so an image is described once and the build, its tags and
+# the gallery entry cannot drift. Adding an image is an edit to backends.yaml.
+#
+# The gallery is generated, never committed. The validate job renders it and
+# runs LocalAI's own readers over it; the publish job re-renders it with --pin
+# after the images are pushed (reading each image's manifest digest from the
+# registry) and uploads the pinned file. That is what makes the published
+# entries digest-pinned rather than mutable tags.
+#
+# The image registry is not written here either. `IMAGE_REGISTRY` is resolved
+# once (the `REGISTRY` repository variable if set, else the manifest's
+# `registry`) and passed to every step that names an image, so this workflow
+# publishes to ghcr.io on GitHub and to a Forgejo instance's own registry
+# unchanged. Set `REGISTRY=git.example.com/owner/repo` and `REGISTRY_TOKEN` to
+# publish there. `github.*` is Forgejo's alias of its own `forgejo.*` context,
+# so the same file runs on both.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backends.yaml'
+      - 'Containerfile'
+      - 'patches/**'
+      - 'backend/**'
+      - 'scripts/render-gallery.py'
+      - 'validate/**'
+      - '.github/workflows/build.yml'
+  pull_request:
+    paths:
+      - 'backends.yaml'
+      - 'Containerfile'
+      - 'patches/**'
+      - 'backend/**'
+      - 'scripts/render-gallery.py'
+      - 'validate/**'
+      - '.github/workflows/build.yml'
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Push images and upload the pinned gallery (off for a dry run)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # The registry every image is pushed to, as a full `host/owner/repo` ref.
+  # `vars.REGISTRY` wins when a repository sets one (a Forgejo instance's own
+  # registry, or a ghcr.io namespace that is not the repository name); else the
+  # manifest's `registry` is used. render-gallery.py resolves the same value, so
+  # the artifact refs, the digest read and the matrix never disagree.
+  IMAGE_REGISTRY: ${{ vars.REGISTRY || '' }}
+  # Credentials for the digest read when the registry is private. Left empty on
+  # a public registry; a Forgejo/Gitea token works as REGISTRY_TOKEN.
+  REGISTRY_USER: ${{ github.actor }}
+  REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN || secrets.GITHUB_TOKEN }}
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The gate every change passes before anything is built or published: render
+  # the gallery from the manifest, then run LocalAI's own readers over it.
+  # validate/Containerfile compiles those readers (the backend format has no
+  # JSON Schema; its spec is the Go code), so this job runs the host's checks,
+  # not a reimplementation. The unpinned render is uploaded so a pull request
+  # has a gallery to inspect before any image exists.
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml
+      - name: Render the gallery from the manifest
+        run: python3 scripts/render-gallery.py
+      - name: Build the validator
+        run: docker build -f validate/Containerfile -t localai-backend-validator .
+      - name: Validate the gallery with LocalAI's readers
+        run: docker run --rm -v "$PWD/dist/gallery:/in:ro" localai-backend-validator
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-gallery-unpinned
+          path: dist/gallery/backends/index.yaml
+
+  matrix:
+    needs: validate
+    runs-on: ubuntu-latest
+    outputs:
+      include: ${{ steps.render.outputs.include }}
+      publish: ${{ steps.channel.outputs.publish }}
+      channel: ${{ steps.channel.outputs.channel }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml
+      - id: channel
+        # A pull request never publishes. A push publishes a release build; a
+        # manual run publishes only when asked.
+        run: |
+          channel=$(python3 -c 'import yaml;print(yaml.safe_load(open("backends.yaml"))["channel"])')
+          echo "channel=$channel" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "publish=${{ inputs.publish }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+      - id: render
+        # One JSON line, so the whole matrix fits in one job output.
+        run: |
+          m=$(python3 scripts/render-gallery.py --matrix | python3 -c 'import json,sys;print(json.dumps(json.load(sys.stdin)))')
+          echo "include=$m" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: matrix
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJson(needs.matrix.outputs.include) }}
+    runs-on: ${{ matrix.runs-on }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to the image registry
+        if: needs.matrix.outputs.publish == 'true'
+        run: |
+          # `matrix.registry` is `host/owner/repo`; login wants the host only.
+          printf '%s' "$REGISTRY_TOKEN" |
+            docker login "${MATRIX_REGISTRY%%/*}" \
+              --username "$REGISTRY_USER" --password-stdin
+        env:
+          MATRIX_REGISTRY: ${{ matrix.registry }}
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push ${{ matrix.image }} (${{ matrix.platform-tag }})
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          # One leg per platform, so a runner never emulates another arch.
+          platforms: ${{ matrix.platform }}
+          # Rendered by render-gallery.py --matrix: every arg the Containerfile
+          # reads, one KEY=value per line, so no leg inherits another flavor's
+          # value and no line is blank.
+          build-args: ${{ matrix['build-args'] }}
+          push: ${{ needs.matrix.outputs.publish == 'true' }}
+          # One tag per leg; the merge job below publishes the multi-platform
+          # tag once every leg of it has pushed.
+          tags: ${{ matrix.registry }}:${{ matrix.tag }}-${{ matrix.platform-tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.tag }}-${{ matrix.platform-tag }}
+          cache-to: type=gha,scope=${{ matrix.tag }}-${{ matrix.platform-tag }},mode=max
+
+  # Joins the per-platform legs of each image into the single tag the gallery
+  # names, then renders the gallery pinned to the pushed digests and uploads it.
+  publish:
+    needs: [matrix, build]
+    if: needs.matrix.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to the image registry
+        run: |
+          host=$(python3 scripts/render-gallery.py --registry-host)
+          printf '%s' "$REGISTRY_TOKEN" |
+            docker login "$host" --username "$REGISTRY_USER" --password-stdin
+
+      - name: Merge per-platform legs into the gallery tag
+        run: |
+          # The registry the build pushed to, resolved once by the renderer.
+          repo=$(python3 scripts/render-gallery.py --matrix | python3 -c 'import json,sys;print(json.load(sys.stdin)["include"][0]["registry"])')
+          # Every distinct image tag, with the platforms it was built for.
+          python3 scripts/render-gallery.py --matrix > /tmp/matrix.json
+          python3 - "$repo" <<'PY'
+          import json, subprocess, sys
+          repo = sys.argv[1]
+          legs = json.load(open("/tmp/matrix.json"))["include"]
+          tags = {}
+          for leg in legs:
+              tags.setdefault(leg["tag"], []).append(f"{repo}:{leg['tag']}-{leg['platform-tag']}")
+          for tag, refs in tags.items():
+              print(f"==> {tag}: {' '.join(refs)}", flush=True)
+              if len(refs) == 1:
+                  subprocess.run(["docker", "buildx", "imagetools", "create",
+                                  "--tag", f"{repo}:{tag}", refs[0]], check=True)
+              else:
+                  subprocess.run(["docker", "buildx", "imagetools", "create",
+                                  "--tag", f"{repo}:{tag}", *refs], check=True)
+          PY
+
+      - name: Pin the gallery to the pushed digests
+        run: python3 scripts/render-gallery.py --pin
+
+      # The pinned file is the deliverable: a host points `library add` at this
+      # artifact's URL. It is rendered from backends.yaml at the built commit,
+      # so it describes exactly the images that job pushed.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: backend-gallery
+          path: dist/gallery/backends/index.yaml
