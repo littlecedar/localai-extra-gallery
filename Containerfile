@@ -164,14 +164,18 @@ WORKDIR /LocalAI/backend/cpp/llama-cpp
 # ccache threaded through CMAKE_ARGS exactly as .docker/llama-cpp-compile.sh does.
 ENV CCACHE_DIR=/root/.ccache
 ENV CMAKE_ARGS="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache"
-# CUDA arch list, as .docker/llama-cpp-compile.sh passes CUDA_DOCKER_ARCH through
-# CMAKE_ARGS. The semicolons MUST be backslash-escaped: Makefile:257 expands
-# `$(CMAKE_ARGS)` unquoted into /bin/sh, so a bare `75;80;...` splits there and
-# the shell tries to run `80`, `86`, ... as commands (make Error 127). Do NOT
-# single-quote the value instead: Docker's ENV substitution stops at the quote
-# and leaves a literal `${CUDA_DOCKER_ARCH}`, which then expands to an
-# unescaped list at RUN time and fails the same way.
-ENV CMAKE_ARGS_CUDA="${CUDA_DOCKER_ARCH:+ -DCMAKE_CUDA_ARCHITECTURES=${CUDA_DOCKER_ARCH//;/\\;}}"
+# The CUDA arch list does NOT go through CMAKE_ARGS. Makefile:257 expands
+# `$(CMAKE_ARGS)` unquoted into /bin/sh, and the value picks up an extra
+# escaping level on its way through the recursive `make -C .../llama-cpp-cpu-all-build
+# grpc-server` (Makefile:111): the recipe make emits carries `\\;`, which the
+# shell reads as a literal `\` plus a command separator, so it tries to run
+# `80\`, `86\`, ... and dies with make Error 127. No backslash depth survives
+# both parses, and single-quoting breaks Docker's ENV substitution (it stops at
+# the quote and leaves a literal `${CUDA_DOCKER_ARCH}`).
+# So the list is written to a CMake initial-cache file instead: `-C <file>` has
+# no shell metacharacter at all. Upstream .docker/llama-cpp-compile.sh gets away
+# with the escaped form because it calls make only once, not through `-C`.
+ENV CUDA_ARCH_FILE=/tmp/cuda-arch.cmake
 
 # Fetch llama.cpp at the pin (the Makefile clones it), apply patches, then build.
 # Only forks that keep upstream's tools/ layout get here: the Makefile's
@@ -209,7 +213,13 @@ RUN --mount=type=cache,target=/root/.ccache,id=llama-ccache-${TARGETARCH}-${BUIL
       bash disable-tts-task.sh grpc-server.cpp; \
     fi; \
     for p in /patches/*.patch; do [ -e "$p" ] && git -C llama.cpp apply "$p"; done; \
-    export CMAKE_ARGS="${CMAKE_ARGS}${CMAKE_ARGS_CUDA}"; \
+    if [ -n "${CUDA_DOCKER_ARCH}" ]; then \
+      printf 'set(CMAKE_CUDA_ARCHITECTURES "%s" CACHE STRING "" FORCE)\n' \
+        "${CUDA_DOCKER_ARCH}" > "${CUDA_ARCH_FILE}"; \
+      cat "${CUDA_ARCH_FILE}"; \
+      CMAKE_ARGS="${CMAKE_ARGS} -C ${CUDA_ARCH_FILE}"; \
+    fi; \
+    export CMAKE_ARGS; \
     echo "CMAKE_ARGS(env) = ${CMAKE_ARGS}"; \
     make llama-cpp-cpu-all \
       CPU_VARIANTS_DIR=/LocalAI/backend/cpp/llama-cpp/cpu-variants \
