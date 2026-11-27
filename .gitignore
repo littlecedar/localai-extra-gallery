@@ -17,6 +17,9 @@ mise.local.toml
 # Container engine build leftovers, if a build is run with a local context tag.
 *.iid
 
+# CI job logs pasted into the tree for diagnosis; never a source artifact.
+job-logs.txt
+
 # Editors and OS metadata.
 .DS_Store
 *.swp
