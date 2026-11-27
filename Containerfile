@@ -165,8 +165,13 @@ WORKDIR /LocalAI/backend/cpp/llama-cpp
 ENV CCACHE_DIR=/root/.ccache
 ENV CMAKE_ARGS="-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache -DCMAKE_CUDA_COMPILER_LAUNCHER=ccache"
 # CUDA arch list, as .docker/llama-cpp-compile.sh passes CUDA_DOCKER_ARCH through
-# CMAKE_ARGS. Escaped semicolons so CMake sees one list, not a shell split.
-ENV CMAKE_ARGS_CUDA="${CUDA_DOCKER_ARCH:+ -DCMAKE_CUDA_ARCHITECTURES=${CUDA_DOCKER_ARCH//;/\\;}}"
+# CMAKE_ARGS. The value is single-quoted so it survives the Makefile's UNQUOTED
+# `cmake .. $(CMAKE_ARGS)` expansion (Makefile:257) as one shell word: a bare
+# `75;80;...` would split on the semicolons and the shell would try to run `80`,
+# `86`, ... as commands ("/bin/sh: 1: 80: not found", make Error 127). Backslash
+# escaping does not help there -- make re-parses the recipe and the backslashes
+# reach the shell as literal `\;`, which still splits.
+ENV CMAKE_ARGS_CUDA="${CUDA_DOCKER_ARCH:+ -DCMAKE_CUDA_ARCHITECTURES='${CUDA_DOCKER_ARCH}'}"
 
 # Fetch llama.cpp at the pin (the Makefile clones it), apply patches, then build.
 # Only forks that keep upstream's tools/ layout get here: the Makefile's
