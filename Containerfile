@@ -54,12 +54,28 @@ ARG PATCHES_DIR
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-RUN apt-get update -qq && apt-get install -y --no-install-recommends \
+# Toolchain per arch, mirroring upstream .docker/cpu-variants-toolchain.sh:
+#   amd64  gcc-12 from the base archive is enough for every x86 variant.
+#   arm64  needs gcc-14 from the ubuntu-toolchain PPA: ggml enumerates an
+#          armv9.2-a+...+sme variant, and gcc-12 passes the CMake flag test but
+#          then rejects -march=armv9.2-a when compiling ("unknown value").
+# TARGETARCH is BuildKit's, set to the platform being built (not the runner's).
+RUN set -eux; \
+    apt-get update -qq; \
+    if [ "$TARGETARCH" = "arm64" ]; then \
+      gcc_version=14; \
+      apt-get install -y --no-install-recommends software-properties-common; \
+      add-apt-repository -y ppa:ubuntu-toolchain-r/test; \
+      apt-get update -qq; \
+    else \
+      gcc_version=12; \
+    fi; \
+    apt-get install -y --no-install-recommends \
       ca-certificates curl gpg git cmake make ccache binutils \
-      build-essential gcc-12 g++-12 \
- && rm -rf /var/lib/apt/lists/* \
- && ln -sf /usr/bin/gcc-12 /usr/local/bin/gcc \
- && ln -sf /usr/bin/g++-12 /usr/local/bin/g++
+      build-essential "gcc-${gcc_version}" "g++-${gcc_version}"; \
+    rm -rf /var/lib/apt/lists/*; \
+    ln -sf "/usr/bin/gcc-${gcc_version}" /usr/local/bin/gcc; \
+    ln -sf "/usr/bin/g++-${gcc_version}" /usr/local/bin/g++
 
 ENV CC=/usr/local/bin/gcc CXX=/usr/local/bin/g++
 
