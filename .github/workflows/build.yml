@@ -230,7 +230,8 @@ jobs:
       # The pinned file is the deliverable: a host points `library add` at this
       # artifact's URL. It is rendered from backends.yaml at the built commit,
       # so it describes exactly the images that job pushed.
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
-          name: backend-gallery
+          name: backend-gallery.yml
+          archive: false
           path: dist/gallery/backends/index.yaml
