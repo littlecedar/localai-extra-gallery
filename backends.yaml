@@ -58,9 +58,9 @@
 channel: latest
 
 backends:
-  - id: llama-cpp
-    alias: llama-cpp
-    name: llama-cpp
+  - id: llama-cpp-embeddings
+    alias: llama-cpp-embeddings
+    name: llama-cpp-embeddings
     description: LLM inference in C/C++ (dimensions parameter for embeddings, PR #24898)
     license: mit
     icon: https://user-images.githubusercontent.com/1991296/230134379-7181e485-c521-4d23-a0d6-f7b3b61ba524.png
@@ -73,11 +73,11 @@ backends:
       - CPU
       - embeddings
     capabilities:
-      default: cpu-llama-cpp
-      cpu: cpu-llama-cpp
-      nvidia: cuda13-llama-cpp
-      nvidia-cuda-12: cuda13-llama-cpp
-      nvidia-cuda-13: cuda13-llama-cpp
+      default: cpu-llama-cpp-embeddings
+      cpu: cpu-llama-cpp-embeddings
+      nvidia: cuda13-llama-cpp-embeddings
+      nvidia-cuda-12: cuda13-llama-cpp-embeddings
+      nvidia-cuda-13: cuda13-llama-cpp-embeddings
     # Args every image of this family shares. An image overrides a key only when
     # its build differs (see the `args` field doc above).
     args:
@@ -90,12 +90,12 @@ backends:
       LLAMA_REPO: https://github.com/Irelynx/llama.cpp
       LLAMA_VERSION: 73af99c14c28495ade48af27fe9f68a42da32bb5
     images:
-      - id: cpu-llama-cpp
+      - id: cpu-llama-cpp-embeddings
         platforms: [linux/amd64]
         build-type: ""
         runs-on: ubuntu-latest
         base-image: ubuntu:24.04
-      - id: cuda13-llama-cpp
+      - id: cuda13-llama-cpp-embeddings
         platforms: [linux/amd64]
         build-type: cublas
         # CUDA 13 devel base: the builder needs nvcc, the CUDA runtime and the
